@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.insta360</string>
+
+  <!-- Always-on Insta360 native-USB capture, as a macOS LaunchDaemon.
+       A LaunchDaemon runs as ROOT: mandatory so libusb can detach the macOS CDC
+       driver and take the bulk video interface (see insta_usb_source.py / README).
+       Adjust the python path and the script path/arguments to your setup.
+       NOTE the two macOS gotchas encoded below (PATH + internal-volume copy). -->
+  <key>ProgramArguments</key>
+  <array>
+    <!-- Use an absolute python that has pyusb + opencv-python + numpy installed. -->
+    <string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3</string>
+    <string>-u</string>
+    <!-- MUST live on the INTERNAL disk (see install_daemon.sh): macOS TCC blocks
+         a daemon from reading external/removable volumes ("Operation not permitted"). -->
+    <string>/usr/local/insta360/example_capture.py</string>
+    <string>--save</string><string>0</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/usr/local/insta360</string>
+
+  <!-- A LaunchDaemon starts with a MINIMAL PATH (no Homebrew), so ffmpeg
+       (/usr/local/bin or /opt/homebrew/bin) would be "not found". Provide it. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart automatically if the process exits (e.g. USB hiccup, or the code
+       volume not yet mounted at boot — it keeps retrying). -->
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/insta360.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/insta360.log</string>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+# Python dependencies for insta360-usb-native.
+# Tested with Python 3.11–3.13. ffmpeg and libusb are system packages, NOT pip
+# packages — see README (brew / apt / Zadig).
+
+pyusb>=1.2.1          # USB device access via libusb (enumerate, claim, bulk I/O)
+numpy>=1.24           # frame buffers
+opencv-python>=4.8    # cv2.remap stitching + display (imshow/imwrite)
