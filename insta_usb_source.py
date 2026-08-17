@@ -117,6 +117,16 @@ class Insta360UsbSource:
             be = libusb1.get_backend(find_library=lambda _x, _p=p: _p)
             if be is not None:
                 return be
+        try:
+            # Windows : la DLL libusb-1.0 n'est pas dans le PATH, elle vient du
+            # paquet pip libusb-package (site-packages), que pyusb ne sait pas
+            # trouver seul.
+            import libusb_package
+            be = libusb1.get_backend(find_library=libusb_package.find_library)
+            if be is not None:
+                return be
+        except ImportError:
+            pass
         return None
 
     def _run_once(self):

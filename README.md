@@ -7,13 +7,11 @@ plain USB cable, stitched into a **full equirectangular sphere** (ground to
 ceiling) in real time. No Insta360 Studio, no `Insta360 Link` webcam mode, no
 cloud, no SDK approval. Just `pyusb` + `ffmpeg` + `opencv`.
 
-> **Status — honest scope.** Tested and working on an **Insta360 ONE R** (macOS,
-> Apple Silicon, and a Raspberry Pi 4 / Linux). **Windows support (Zadig/WinUSB +
-> optional NVDEC decode) is currently being validated** on a Windows 11 / RTX 4090
-> machine — the steps are written from the USB protocol and standard libusb-on-Windows
-> practice; this note will be updated once confirmed on hardware. The *method*
-> generalizes to other Insta360 cameras and other OSes, but **the exact protocol
-> (USB PID, endpoints, handshake bytes) is model-specific** — see
+> **Status — honest scope.** Tested and working on an **Insta360 ONE R**, on
+> **macOS** (Apple Silicon), **Linux** (Raspberry Pi 4), and **Windows 11**
+> (Python 3.13, RTX 4090 — software decode; NVDEC `h264_cuvid` available). The
+> *method* generalizes to other Insta360 cameras and other OSes, but **the exact
+> protocol (USB PID, endpoints, handshake bytes) is model-specific** — see
 > [Adapting to another Insta360 model](#adapting-to-another-insta360-model).
 > This is an independent reverse-engineering effort, not affiliated with Insta360.
 
@@ -343,23 +341,31 @@ decoder you use.
 
 ### Windows
 
-- **Do not** call `detach_kernel_driver`. Instead, bind **WinUSB** to the camera's
-  vendor interface **once** using **[Zadig](https://zadig.akeo.ie/)**:
+> ✅ **Confirmed on Windows 11** (Python 3.13, RTX 4090): full handshake, 1440×720
+> dual-fisheye → 1920×960 equirect, 5/5 frames. Only one code-independent step is
+> required (Zadig) plus the `libusb-package` pip install below.
+
+- **`libusb` backend (do this first).** pyusb can't find libusb on Windows on its
+  own → **`pip install libusb-package`**. The code auto-detects it (falls back to
+  `libusb_package.find_library`). Without it you get `No backend available`.
+- **Bind WinUSB with [Zadig](https://zadig.akeo.ie/)** — you do **not** call
+  `detach_kernel_driver` on Windows; Zadig does the equivalent, once:
   1. Put the camera in USB "Android" mode and plug it in.
   2. Open Zadig → *Options → List All Devices*.
-  3. Select the Insta360 interface whose class is `0xFF` (vendor-specific) — the
-     one exposing bulk endpoints `0x81`/`0x01`. If several interfaces are listed
-     (composite device), pick that specific interface, not the whole device.
-  4. Choose the **WinUSB** driver and click *Replace/Install Driver*.
-- After that, `pyusb`'s `claim_interface` works directly; `is_kernel_driver_active`
-  / `detach_kernel_driver` simply report no kernel driver (the code's `try/except`
-  around them already handles that). `set_auto_detach_kernel_driver` is a no-op.
+  3. Select the **Insta360** device (it may show as `Insta360 ONERS`, USB ID
+     `2E1A:0002`) and its **vendor interface, class `0xFF`** (bulk endpoints
+     `0x81`/`0x01`). On the ONE R this is the single vendor interface.
+     ⚠️ **Pitfall:** don't grab an unrelated `USB Receiver` (e.g. a Logitech
+     mouse dongle) — match the `2E1A` vendor ID.
+  4. Choose the **WinUSB** driver → *Replace/Install Driver*.
 - Run your Python from an **Administrator** shell.
+- The log lines `auto-detach non supporté` / `detach échoué … Operation not
+  supported` on Windows are **normal and cosmetic** — WinUSB already owns the
+  interface, so there's nothing to detach.
 - **Optional GPU decode:** on an NVIDIA box, decode H.264 on the GPU by making
   `["-c:v", "h264_cuvid"]` the first decoder option in `insta_usb_source.py`
-  (NVDEC via ffmpeg's `cuvid`). Falls back to software if unavailable.
-- `libusb`: install a `libusb-1.0.dll` reachable on `PATH` (e.g. next to your
-  script), or `pip install libusb-package`.
+  (NVDEC via ffmpeg's `cuvid`). Software decode is fine for stills; use NVDEC for
+  smooth real-time. Falls back to software if unavailable.
 
 > **Reverting Zadig:** binding WinUSB replaces whatever driver Windows used for
 > that interface. To go back (e.g. to use the Insta360 app again), remove the
@@ -472,6 +478,31 @@ python3 projection360.py            # synthetic round-trip self-test, writes pro
 python3 projection360.py raw.jpg --roll-b -90 --fov 200 -o equirect.png
 ```
 
+## Streaming to other apps (Spout / NDI / virtual camera)
+
+`stream_out.py` takes the live equirect (or raw dual-fisheye) and pushes it to
+other software in real time — so the Insta360 becomes a 360° source for VJ /
+production / conferencing tools:
+
+- **`--spout [NAME]`** — GPU-local share (the Windows equivalent of Syphon):
+  Resolume, TouchDesigner, OBS (Spout plugin), MadMapper… (needs `pip install SpoutGL`)
+- **`--ndi [NAME]`** — NDI over the network: OBS (obs-ndi), vMix, NDI Tools, and any
+  machine on the LAN (Mac included). (needs `pip install cyndilib`)
+- **`--vcam`** — virtual webcam for Zoom / Teams / the browser (needs the OBS Virtual
+  Camera driver + `pip install pyvirtualcam`)
+- **`--fisheye`** sends the raw dual-fisheye instead of the stitched sphere;
+  **`--no-preview`** runs headless; **`--test`** uses an animated test pattern (validate
+  the outputs without touching the USB).
+
+```bash
+python stream_out.py --ndi                 # NDI "Insta360" + local preview window
+python stream_out.py --spout --fisheye     # Spout, raw dual-fisheye
+python stream_out.py --ndi --spout --no-preview
+```
+
+Confirmed on Windows 11 emitting **Spout + NDI simultaneously at ~14 fps** (software
+path). Install only the output libraries you actually use.
+
 ## Always-on daemon (macOS)
 
 For a permanently-running capture (e.g. a fixed 360° camera), `deploy/` has a
@@ -506,7 +537,9 @@ then re-run the installer to resync. Grab a raw calibration frame anytime with
 | 0 frames, ffmpeg launched fine | Selected a hardware decoder that doesn't exist (e.g. `h264_v4l2m2m` on macOS) | Use software decode off the platform (already handled); on Windows GPU decode use `h264_cuvid` only if NVDEC is present. |
 | Device not found (`2e1a:0002`) | Camera in the wrong USB mode | Switch it to USB "Android" mode (not UVC webcam), use a data cable. Re-enable the mode after any power cycle. |
 | macOS: `libusb` backend is `None` | pyusb doesn't search Homebrew | The code points at `/opt/homebrew/lib/libusb-1.0.dylib` (ASi) or `/usr/local/lib/libusb-1.0.dylib` (Intel). Install via `brew install libusb`. |
-| Windows: claim fails, no detach | No WinUSB driver on the interface | Run **Zadig**, *List All Devices*, select the `0xFF` interface, install **WinUSB**. Run Python as Administrator. |
+| Windows: `No backend available` | pyusb can't find libusb-1.0.dll | `pip install libusb-package` (the code auto-detects it). |
+| Windows: claim fails, no detach | No WinUSB driver on the interface | Run **Zadig**, *List All Devices*, select the `2E1A` device's `0xFF` interface, install **WinUSB**. Run Python as Administrator. |
+| Windows: `auto-detach non supporté` / `detach échoué` in the log | Normal on Windows — WinUSB owns the interface, nothing to detach | Cosmetic; ignore. Capture proceeds. |
 | macOS daemon: "Operation not permitted" reading code | Daemon can't read an external volume (TCC) | Keep the code on the internal disk (`install_daemon.sh` copies it to `/usr/local/insta360`). |
 | Scene rotated 90° | Camera rests on its side; roll not applied | Lens A/B `roll_deg=90`/`-90` (already set in `example_capture.py`). |
 | Subject appears twice / mirrored at a side seam | Wrong mirror/roll on lens B | Use lens B `roll_deg=-90` **without** mirror; sweep with `projection360.py raw.jpg --roll-b … [--mirror-b]`. |
@@ -521,6 +554,7 @@ insta360-usb-native/
 ├── insta_usb_source.py             ← core USB capture (Insta360UsbSource)
 ├── projection360.py                ← dual-fisheye → equirectangular stitching
 ├── example_capture.py              ← minimal standalone demo (live / save)
+├── stream_out.py                   ← push live sphere to Spout / NDI / virtual cam
 └── deploy/
     ├── com.example.insta360.plist  ← always-on macOS root LaunchDaemon (sample)
     ├── install_daemon.sh           ← installs the daemon (internal-disk copy)

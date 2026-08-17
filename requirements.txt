@@ -5,3 +5,14 @@
 pyusb>=1.2.1          # USB device access via libusb (enumerate, claim, bulk I/O)
 numpy>=1.24           # frame buffers
 opencv-python>=4.8    # cv2.remap stitching + display (imshow/imwrite)
+
+# --- Windows only -----------------------------------------------------------
+# Ships the libusb-1.0 DLL that pyusb can't otherwise locate on Windows.
+# Confirmed required on Windows 11 (fixes "No backend available").
+#   pip install libusb-package
+# libusb-package>=1.0.26 ; sys_platform == "win32"
+
+# --- Optional: stream_out.py outputs (install only what you use) ------------
+# SpoutGL        # Spout GPU share (Windows) — Resolume / TouchDesigner / OBS / MadMapper
+# cyndilib       # NDI network output (cross-platform) — OBS / vMix / any LAN machine
+# pyvirtualcam   # virtual webcam (needs the OBS Virtual Camera driver) — Zoom / Teams / browser
